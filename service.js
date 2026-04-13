@@ -6,6 +6,7 @@ require("dotenv").config();
 const authRoutes = require("./routes/auth");
 const { protect } = require("./middleware/auth");
 const { roleCheck } = require("./middleware/roleCheck");
+const User = require("./models/User");
 
 const app = express();
 
@@ -117,7 +118,6 @@ app.get("/orders", protect, async (req, res) => {
 // ================= GET ALL USERS (Admin only) =================
 app.get("/api/users", protect, roleCheck("admin"), async (req, res) => {
   try {
-    const User = require("./models/User");
     const users = await User.find().select("-password").sort({ createdAt: -1 });
     res.json({
       success: true,
