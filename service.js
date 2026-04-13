@@ -1,6 +1,12 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
+require("dotenv").config();
+
+const authRoutes = require("./routes/auth");
+const { protect } = require("./middleware/auth");
+const { roleCheck } = require("./middleware/roleCheck");
+const User = require("./models/User");
 
 const app = express();
 
@@ -13,9 +19,14 @@ app.get("/", (req, res) => {
   res.send("Backend working 🚀");
 });
 
+// ================= AUTH ROUTES =================
+app.use("/api/auth", authRoutes);
+
 // ================= CONNECT MONGODB =================
+const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/foodOrderDB";
+
 mongoose
-  .connect("mongodb://127.0.0.1:27017/foodOrderDB")
+  .connect(MONGO_URI)
   .then(() => {
     console.log("✅ MongoDB Connected");
   })
@@ -39,6 +50,10 @@ const orderSchema = new mongoose.Schema({
     },
   ],
   total: Number,
+  user: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+  },
   createdAt: {
     type: Date,
     default: Date.now,
@@ -47,8 +62,8 @@ const orderSchema = new mongoose.Schema({
 
 const Order = mongoose.model("Order", orderSchema);
 
-// ================= PLACE ORDER =================
-app.post("/order", async (req, res) => {
+// ================= PLACE ORDER (Protected - any authenticated user) =================
+app.post("/order", protect, async (req, res) => {
   try {
     const { customer, items, total } = req.body;
 
@@ -63,6 +78,7 @@ app.post("/order", async (req, res) => {
       customer,
       items,
       total,
+      user: req.user._id,
     });
 
     res.json({
@@ -80,14 +96,45 @@ app.post("/order", async (req, res) => {
   }
 });
 
-// ================= GET ORDERS =================
-app.get("/orders", async (req, res) => {
-  const orders = await Order.find().sort({ createdAt: -1 });
-  res.json(orders);
+// ================= GET ORDERS (Admin: all orders, Customer: own orders) =================
+app.get("/orders", protect, async (req, res) => {
+  try {
+    let orders;
+    if (req.user.role === "admin") {
+      orders = await Order.find().sort({ createdAt: -1 });
+    } else {
+      orders = await Order.find({ user: req.user._id }).sort({ createdAt: -1 });
+    }
+    res.json(orders);
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
+  }
+});
+
+// ================= GET ALL USERS (Admin only) =================
+app.get("/api/users", protect, roleCheck("admin"), async (req, res) => {
+  try {
+    const users = await User.find().select("-password").sort({ createdAt: -1 });
+    res.json({
+      success: true,
+      count: users.length,
+      users,
+    });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
+  }
 });
 
 // ================= START SERVER =================
-const PORT = 5001;
+const PORT = process.env.PORT || 5001;
 
 app.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
