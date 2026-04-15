@@ -18,6 +18,7 @@ router.post("/register", async (req, res) => {
   try {
     const { name, email, password, role } = req.body;
 
+    // Validate required fields
     if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
@@ -25,10 +26,28 @@ router.post("/register", async (req, res) => {
       });
     }
 
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address",
+      });
+    }
+
+    // Restrict allowed roles to prevent privilege escalation
+    const allowedRoles = ["customer"];
+    if (role && !allowedRoles.includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid role specified",
+      });
+    }
+
     // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return res.status(400).json({
+      return res.status(409).json({
         success: false,
         message: "User with this email already exists",
       });
@@ -56,10 +75,28 @@ router.post("/register", async (req, res) => {
       },
     });
   } catch (err) {
-    console.log("Register error:", err);
+    console.error("Register error:", err);
+
+    // Handle MongoDB duplicate key error (race condition on unique email)
+    if (err.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "User with this email already exists",
+      });
+    }
+
+    // Handle Mongoose validation errors (e.g., password too short)
+    if (err.name === "ValidationError") {
+      const messages = Object.values(err.errors).map((e) => e.message);
+      return res.status(400).json({
+        success: false,
+        message: messages.join(", "),
+      });
+    }
+
     res.status(500).json({
       success: false,
-      message: err.message || "Server error during registration",
+      message: "Server error during registration",
     });
   }
 });
@@ -109,7 +146,16 @@ router.post("/login", async (req, res) => {
       },
     });
   } catch (err) {
-    console.log("Login error:", err);
+    console.error("Login error:", err);
+
+    // Handle database connection errors
+    if (err.name === "MongooseServerSelectionError" || err.name === "MongoNetworkError") {
+      return res.status(503).json({
+        success: false,
+        message: "Service temporarily unavailable, please try again later",
+      });
+    }
+
     res.status(500).json({
       success: false,
       message: "Server error during login",

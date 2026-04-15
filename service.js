@@ -14,6 +14,17 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// ================= DB CONNECTION CHECK MIDDLEWARE =================
+app.use((req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: "Service temporarily unavailable, database is not connected",
+    });
+  }
+  next();
+});
+
 // ================= TEST ROUTE =================
 app.get("/", (req, res) => {
   res.send("Backend working 🚀");
@@ -23,15 +34,22 @@ app.get("/", (req, res) => {
 app.use("/api/auth", authRoutes);
 
 // ================= CONNECT MONGODB =================
+const PORT = process.env.PORT || 5001;
 const MONGO_URI = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/foodOrderDB";
 
 mongoose
   .connect(MONGO_URI)
   .then(() => {
     console.log("✅ MongoDB Connected");
+
+    // Start server only after successful DB connection
+    app.listen(PORT, () => {
+      console.log(`🚀 Server running on http://localhost:${PORT}`);
+    });
   })
   .catch((err) => {
-    console.log("❌ DB Error:", err.message);
+    console.error("❌ DB Connection Error:", err.message);
+    process.exit(1);
   });
 
 // ================= ORDER SCHEMA =================
@@ -133,9 +151,11 @@ app.get("/api/users", protect, roleCheck("admin"), async (req, res) => {
   }
 });
 
-// ================= START SERVER =================
-const PORT = process.env.PORT || 5001;
-
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
+// ================= GLOBAL ERROR HANDLER =================
+app.use((err, req, res, next) => {
+  console.error("Unhandled error:", err);
+  res.status(500).json({
+    success: false,
+    message: "An unexpected error occurred",
+  });
 });
